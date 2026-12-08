@@ -1,12 +1,14 @@
 import { pathToFileURL } from 'node:url';
 import process from 'node:process';
 import fastify, { type FastifyInstance } from 'fastify';
+import { registerHealth } from './routes/health.js';
 
 // 最小 Fastify 启动壳：buildServer 是路由注册工厂（不监听、测试可注入），
 // main 才负责读端口起服。路由一律以 register 函数挂载（测试可直接拿 buildServer 产物 inject）。
-// 本轮（Task 1）为空壳可启，质检流水线路由由后续任务在此挂载。
 export async function buildServer(): Promise<FastifyInstance> {
   const app = fastify({ logger: true });
+
+  registerHealth(app);
 
   return app;
 }
