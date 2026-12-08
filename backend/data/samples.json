@@ -1,0 +1,5 @@
+[
+  { "id": "prop-crate-a", "tier": "合格档", "expectedTriangles": 12, "expectedTexture": 1024 },
+  { "id": "prop-statue-b", "tier": "踩线档", "expectedTriangles": 34848, "expectedTexture": 1536 },
+  { "id": "prop-ruin-c", "tier": "违规件", "expectedTriangles": 80012, "expectedTexture": 4096 }
+]
