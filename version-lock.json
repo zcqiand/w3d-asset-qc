@@ -1,0 +1,28 @@
+{
+  "$comment": "仓内版本真源：全部依赖精确三段钉版，无 ^/~。改版须与对应 package.json 同 commit。",
+  "lockedAt": "2026-12-08",
+  "node": ">=22",
+  "frontend": {
+    "dependencies": {
+      "three": "0.187.0"
+    },
+    "devDependencies": {
+      "@types/three": "0.187.0",
+      "typescript": "7.0.2",
+      "vite": "8.4.1",
+      "vitest": "5.1.2"
+    }
+  },
+  "backend": {
+    "dependencies": {
+      "@fastify/multipart": "10.1.9",
+      "fastify": "5.12.8"
+    },
+    "devDependencies": {
+      "@types/node": "24.19.4",
+      "tsx": "4.23.15",
+      "typescript": "7.0.2",
+      "vitest": "5.1.2"
+    }
+  }
+}
