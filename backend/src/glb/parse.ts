@@ -95,7 +95,15 @@ export function parseGlb(buf: Buffer): GlbDoc {
     }
     const chunkLength = buf.readUInt32LE(off);
     const chunkType = buf.readUInt32LE(off + 4);
-    if (firstChunkType === null) firstChunkType = chunkType;
+    if (firstChunkType === null) {
+      firstChunkType = chunkType;
+      // glTF 规范：JSON chunk 必为第一 chunk；BIN 在前即容器违规，即便其后 JSON 合法
+      if (chunkType !== CHUNK_TYPE_JSON) {
+        malformed(
+          `first chunk type field at offset ${off + 4} is 0x${chunkType.toString(16)}, JSON chunk (0x4e4f534a) must be first`,
+        );
+      }
+    }
     const dataStart = off + CHUNK_HEADER_LENGTH;
     if (chunkLength % 4 !== 0) {
       malformed(`chunk length ${chunkLength} at offset ${off} is not 4-byte aligned`);

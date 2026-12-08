@@ -119,17 +119,25 @@ describe('parseGlb', () => {
     expect(() => parseGlb(buf)).toThrow(GlbError);
   });
 
-  it('第一 chunk 非 JSON → GLB_MALFORMED', () => {
+  it('第一 chunk 非 JSON（BIN+JSON 双 chunk，合法 JSON 在后）→ GLB_MALFORMED', () => {
+    // 首位强制探针：BIN 合法在前 + JSON 合法在后，整体字节自洽——
+    // 唯一违规点=JSON 不在首位；无「no JSON chunk found」兜底路径，假覆盖不可复发。
     const jsonRaw = Buffer.from('{"asset":{"version":"2.0"}}', 'utf8');
     const jsonChunkLen = jsonRaw.length + (4 - (jsonRaw.length % 4)) % 4;
-    const buf = Buffer.alloc(12 + 8 + jsonChunkLen);
+    const buf = Buffer.alloc(12 + 8 + jsonChunkLen + 8 + jsonChunkLen);
     buf.writeUInt32LE(0x46546c67, 0);
     buf.writeUInt32LE(2, 4);
     buf.writeUInt32LE(buf.length, 8);
+    // 第一 chunk：BIN（合法形态）
     buf.writeUInt32LE(jsonChunkLen, 12);
-    buf.writeUInt32LE(0x004e4942, 16); // BIN 在前
-    jsonRaw.copy(buf, 20);
-    buf.fill(0x20, 20 + jsonRaw.length);
+    buf.writeUInt32LE(0x004e4942, 16);
+    buf.fill(0x00, 20, 20 + jsonChunkLen);
+    // 第二 chunk：JSON（本身完全合法）
+    const jsonOff = 12 + 8 + jsonChunkLen;
+    buf.writeUInt32LE(jsonChunkLen, jsonOff);
+    buf.writeUInt32LE(0x4e4f534a, jsonOff + 4);
+    jsonRaw.copy(buf, jsonOff + 8);
+    buf.fill(0x20, jsonOff + 8 + jsonRaw.length, jsonOff + 8 + jsonChunkLen);
     try {
       parseGlb(buf);
       expect.unreachable();
