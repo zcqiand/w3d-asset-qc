@@ -15,10 +15,17 @@ export interface FaceCountRedline {
   basis: string;
 }
 
+/**
+ * 引擎命名扫描四域封闭清单（终审波收口）：ruleEngine.checkNaming 消费同一集合
+ * ——校验与消费单源，表外 scope 启动即 fail（此前只查非空串，坏值拖到请求期 500）。
+ */
+export const NAMING_SCOPES = ['文件名', '节点', '网格', '材质'] as const;
+export type NamingScope = (typeof NAMING_SCOPES)[number];
+
 export interface NamingRedline {
   id: '命名';
   pattern: string;
-  scope: string[];
+  scope: NamingScope[];
   verdictOnViolation: Verdict;
   basis: string;
 }
@@ -27,6 +34,8 @@ export interface TextureSizeRedline {
   id: '贴图尺寸';
   maxEdgeBlock: number;
   nonPowerOfTwoVerdict: Verdict;
+  /** 不可读贴图（外部 uri/坏字节/bin 缺失）的裁决词（2026-12-08 人裁：warn 化不静默放行） */
+  unreadableTextureVerdict: Verdict;
   basis: string;
 }
 
@@ -54,7 +63,7 @@ const EXPECTED_IDS = ['面数', '命名', '贴图尺寸', '材质完整性'] as 
 const ALLOWED_KEYS: Record<(typeof EXPECTED_IDS)[number], readonly string[]> = {
   面数: ['id', 'warn', 'block', 'unit', 'basis'],
   命名: ['id', 'pattern', 'scope', 'verdictOnViolation', 'basis'],
-  贴图尺寸: ['id', 'maxEdgeBlock', 'nonPowerOfTwoVerdict', 'basis'],
+  贴图尺寸: ['id', 'maxEdgeBlock', 'nonPowerOfTwoVerdict', 'unreadableTextureVerdict', 'basis'],
   材质完整性: ['id', 'requirement', 'verdictOnViolation', 'basis'],
 };
 
@@ -103,6 +112,26 @@ function requireVerdict(obj: Record<string, unknown>, key: string, ctx: string):
   return value;
 }
 
+/** 三态裁决词（含 pass）——不可读贴图 warn 化字段用（终审波 2026-12-08 人裁） */
+function requireVerdictWithPass(obj: Record<string, unknown>, key: string, ctx: string): Verdict {
+  const value = obj[key];
+  if (value !== 'pass' && value !== 'warn' && value !== 'block') {
+    fail(`${ctx}.${key} must be 'pass' | 'warn' | 'block', got: ${String(value)}`);
+  }
+  return value;
+}
+
+/** 命名 scope：非空串且必须落在引擎支持域封闭清单内（表外值启动即 fail） */
+function requireNamingScope(obj: Record<string, unknown>, key: string, ctx: string): NamingScope[] {
+  const value = requireStringArray(obj, key, ctx);
+  for (const entry of value) {
+    if (!(NAMING_SCOPES as readonly string[]).includes(entry)) {
+      fail(`${ctx}.${key} entry '${entry}' not in engine-supported scopes: ${NAMING_SCOPES.join('/')}`);
+    }
+  }
+  return value as NamingScope[];
+}
+
 function requireValidRegex(obj: Record<string, unknown>, key: string, ctx: string): string {
   const pattern = requireString(obj, key, ctx);
   try {
@@ -140,15 +169,18 @@ function validateItem(entry: unknown, index: number): RedlineItem {
 
   switch (expected) {
     case '面数': {
-      requirePositiveNumber(entry, 'warn', ctx);
-      requirePositiveNumber(entry, 'block', ctx);
+      const warn = requirePositiveNumber(entry, 'warn', ctx);
+      const block = requirePositiveNumber(entry, 'block', ctx);
+      if (warn > block) {
+        fail(`${ctx} warn must be ≤ block (got warn ${warn} > block ${block})`);
+      }
       requireString(entry, 'unit', ctx);
       requireString(entry, 'basis', ctx);
       return entry as unknown as FaceCountRedline;
     }
     case '命名': {
       requireValidRegex(entry, 'pattern', ctx);
-      requireStringArray(entry, 'scope', ctx);
+      requireNamingScope(entry, 'scope', ctx);
       requireVerdict(entry, 'verdictOnViolation', ctx);
       requireString(entry, 'basis', ctx);
       return entry as unknown as NamingRedline;
@@ -156,6 +188,7 @@ function validateItem(entry: unknown, index: number): RedlineItem {
     case '贴图尺寸': {
       requirePositiveNumber(entry, 'maxEdgeBlock', ctx);
       requireVerdict(entry, 'nonPowerOfTwoVerdict', ctx);
+      requireVerdictWithPass(entry, 'unreadableTextureVerdict', ctx);
       requireString(entry, 'basis', ctx);
       return entry as unknown as TextureSizeRedline;
     }

@@ -126,7 +126,7 @@ describe('checkAsset 面数', () => {
       items: [
         { id: '面数', warn: 100, block: 200, unit: '三角面', basis: 'test' },
         { id: '命名', pattern: '^[a-z0-9][a-z0-9-]*$', scope: ['文件名'], verdictOnViolation: 'block', basis: 'test' },
-        { id: '贴图尺寸', maxEdgeBlock: 2048, nonPowerOfTwoVerdict: 'warn', basis: 'test' },
+        { id: '贴图尺寸', maxEdgeBlock: 2048, nonPowerOfTwoVerdict: 'warn', unreadableTextureVerdict: 'warn', basis: 'test' },
         { id: '材质完整性', requirement: 'test', verdictOnViolation: 'block', basis: 'test' },
       ],
     };
@@ -226,6 +226,64 @@ describe('checkAsset 贴图尺寸', () => {
   it('多贴图取最劣：1024+1536 → warn；1536+4096 → block', () => {
     expect(itemOf(checkAsset(multiTextureDoc([[1024, 1024], [1536, 1536]]), 'a', cfg).items, '贴图尺寸').verdict).toBe('warn');
     expect(itemOf(checkAsset(multiTextureDoc([[1536, 1536], [4096, 4096]]), 'a', cfg).items, '贴图尺寸').verdict).toBe('block');
+  });
+
+  // 不可读贴图 warn 化（终审波 2026-12-08 人裁）：外部 uri / 坏字节不许静默 pass
+  it('外部 uri 贴图（引擎零 I/O 不可读）→ warn，detail 含不可读计数，fileVerdict 随之 warn', () => {
+    const glb = doc({
+      images: [{ uri: 'textures/external.png', mimeType: 'image/png' }],
+      textures: [{ source: 0 }],
+    });
+    const { items, fileVerdict } = checkAsset(glb, 'prop-crate-a', cfg);
+    const texture = itemOf(items, '贴图尺寸');
+    expect(texture.verdict).toBe('warn');
+    expect(texture.detail).toContain('1 张');
+    expect(texture.detail).toContain('不可读');
+    expect(fileVerdict).toBe('warn');
+  });
+
+  it('坏字节贴图（bufferView 非 PNG/JPEG）→ warn，fileVerdict 随之 warn', () => {
+    const garbage = Buffer.alloc(32, 0xde);
+    const glb = doc(
+      {
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: garbage.length }],
+        images: [{ bufferView: 0, mimeType: 'image/png' }],
+        textures: [{ source: 0 }],
+      },
+      garbage,
+    );
+    const { items, fileVerdict } = checkAsset(glb, 'prop-crate-a', cfg);
+    expect(itemOf(items, '贴图尺寸').verdict).toBe('warn');
+    expect(fileVerdict).toBe('warn');
+  });
+
+  it('多贴图取最劣：可读 4096（block）+ 外部 uri（warn）→ block', () => {
+    const glb = doc({
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: pngBytes(4096, 4096).length }],
+      images: [
+        { bufferView: 0, mimeType: 'image/png' },
+        { uri: 'textures/external.png', mimeType: 'image/png' },
+      ],
+      textures: [{ source: 0 }, { source: 1 }],
+    }, pngBytes(4096, 4096));
+    expect(itemOf(checkAsset(glb, 'a', cfg).items, '贴图尺寸').verdict).toBe('block');
+  });
+
+  it('裁决词消费制：custom unreadableTextureVerdict=block → 外部 uri 判 block，引擎零内嵌裁决词', () => {
+    const custom: RedlineConfig = {
+      source: 'test',
+      items: [
+        { id: '面数', warn: 100, block: 200, unit: '三角面', basis: 'test' },
+        { id: '命名', pattern: '^[a-z0-9][a-z0-9-]*$', scope: ['文件名'], verdictOnViolation: 'block', basis: 'test' },
+        { id: '贴图尺寸', maxEdgeBlock: 2048, nonPowerOfTwoVerdict: 'warn', unreadableTextureVerdict: 'block', basis: 'test' },
+        { id: '材质完整性', requirement: 'test', verdictOnViolation: 'block', basis: 'test' },
+      ],
+    };
+    const glb = doc({
+      images: [{ uri: 'textures/external.png', mimeType: 'image/png' }],
+      textures: [{ source: 0 }],
+    });
+    expect(itemOf(checkAsset(glb, 'a', custom).items, '贴图尺寸').verdict).toBe('block');
   });
 });
 

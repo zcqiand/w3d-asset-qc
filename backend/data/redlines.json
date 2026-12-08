@@ -5,8 +5,8 @@
       "basis": "三档样本实测划界：合格件 12、踩线件 34848、违规件 80012（表 11-1 取值依据）" },
     { "id": "命名", "pattern": "^[a-z0-9][a-z0-9-]*$", "scope": ["文件名", "节点", "网格", "材质"],
       "verdictOnViolation": "block", "basis": "命名只有合与不合两态；小写连字符是工具链通行惯例" },
-    { "id": "贴图尺寸", "maxEdgeBlock": 2048, "nonPowerOfTwoVerdict": "warn",
-      "basis": "上限与 ch9 压缩流水线基准件同档位；非 2 的幂属可入库须整改" },
+    { "id": "贴图尺寸", "maxEdgeBlock": 2048, "nonPowerOfTwoVerdict": "warn", "unreadableTextureVerdict": "warn",
+      "basis": "上限与 ch9 压缩流水线基准件同档位；非 2 的幂属可入库须整改；不可读贴图（外部 uri/坏字节）判 warn 不静默放行（2026-12-08 人裁）" },
     { "id": "材质完整性", "requirement": "每个网格图元须挂接有效材质，且基础色通道有值",
       "verdictOnViolation": "block", "basis": "无材质资产入库后渲染呈兜底外观，入库前必清项" }
   ]

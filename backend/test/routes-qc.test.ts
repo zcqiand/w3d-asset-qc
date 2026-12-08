@@ -120,7 +120,8 @@ describe('GET /api/redlines', () => {
           id: '贴图尺寸',
           maxEdgeBlock: 2048,
           nonPowerOfTwoVerdict: 'warn',
-          basis: '上限与 ch9 压缩流水线基准件同档位；非 2 的幂属可入库须整改',
+          unreadableTextureVerdict: 'warn',
+          basis: '上限与 ch9 压缩流水线基准件同档位；非 2 的幂属可入库须整改；不可读贴图（外部 uri/坏字节）判 warn 不静默放行（2026-12-08 人裁）',
         },
         {
           id: '材质完整性',
@@ -318,6 +319,50 @@ describe('POST /api/qc (multipart)', () => {
 
     expect(statusCode).toBe(400);
     expect(body).toEqual({
+      error: { code: 'BAD_REQUEST', message: expect.any(String) },
+    });
+  });
+
+  // 终审波边界形状：非 multipart 内容型打 qc 不许泄漏 Fastify 默认 {"statusCode":406/415,...}
+  it('non-multipart content-type (text/plain) → 406 (FST_INVALID_MULTIPART_CONTENT_TYPE) with family error shape', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/qc',
+      headers: { 'content-type': 'text/plain' },
+      payload: 'not multipart at all',
+    });
+
+    expect(res.statusCode).toBe(406);
+    expect(res.json()).toEqual({
+      error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: expect.any(String) },
+    });
+  });
+
+  it('parser-less content-type (application/xml) → 415 (FST_ERR_CTP_INVALID_MEDIA_TYPE) with family error shape', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/qc',
+      headers: { 'content-type': 'application/xml' },
+      payload: '<xml/>',
+    });
+
+    expect(res.statusCode).toBe(415);
+    expect(res.json()).toEqual({
+      error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: expect.any(String) },
+    });
+  });
+
+  // 终审波边界形状：坏 JSON body 打 qc-sample（FST_ERR_CTP_* 400）归一家族形状
+  it('invalid JSON body to /api/qc-sample → 400 with family error shape', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/qc-sample',
+      headers: { 'content-type': 'application/json' },
+      payload: '{not valid json',
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
       error: { code: 'BAD_REQUEST', message: expect.any(String) },
     });
   });

@@ -18,18 +18,26 @@ import type { QcReport } from '../src/qc/types.js';
 
 const REAL_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'redlines.json');
 
-const FACE = { id: '面数', warn: 30000, block: 50000, unit: '三角面' } as const;
+const FACE = { id: '面数', warn: 30000, block: 50000, unit: '三角面', basis: 'test basis' } as const;
 const NAMING = {
   id: '命名',
   pattern: '^[a-z0-9][a-z0-9-]*$',
   scope: ['文件名', '节点', '网格', '材质'],
   verdictOnViolation: 'block',
+  basis: 'test basis',
 } as const;
-const TEXTURE = { id: '贴图尺寸', maxEdgeBlock: 2048, nonPowerOfTwoVerdict: 'warn' } as const;
+const TEXTURE = {
+  id: '贴图尺寸',
+  maxEdgeBlock: 2048,
+  nonPowerOfTwoVerdict: 'warn',
+  unreadableTextureVerdict: 'warn',
+  basis: 'test basis',
+} as const;
 const MATERIAL = {
   id: '材质完整性',
   requirement: '每个网格图元须挂接有效材质，且基础色通道有值',
   verdictOnViolation: 'block',
+  basis: 'test basis',
 } as const;
 
 const tempDirs: string[] = [];
@@ -79,13 +87,16 @@ describe('loadRedlines（真实 redlines.json 数据契约）', () => {
     expect(naming?.verdictOnViolation).toBe('block');
   });
 
-  it('贴图尺寸：maxEdgeBlock=2048 / nonPowerOfTwoVerdict=warn', () => {
+  it('贴图尺寸：maxEdgeBlock=2048 / nonPowerOfTwoVerdict=warn / unreadableTextureVerdict=warn', () => {
     const cfg = loadRedlines(REAL_PATH);
     const texture = cfg.items.find((item): item is TextureSizeRedline => item.id === '贴图尺寸');
 
     expect(texture).toBeDefined();
     expect(texture?.maxEdgeBlock).toBe(2048);
     expect(texture?.nonPowerOfTwoVerdict).toBe('warn');
+    // 不可读贴图 warn 化（终审波 2026-12-08 人裁）：裁决词只落本表，引擎零内嵌
+    expect(texture?.unreadableTextureVerdict).toBe('warn');
+    expect(texture?.basis).toContain('2026-12-08');
   });
 
   it('材质完整性：requirement + verdictOnViolation=block', () => {
@@ -121,6 +132,42 @@ describe('loadRedlines 校验 fail-fast（坏数据宁可启动失败）', () =>
       { ...FACE, warn: '30000' },
       NAMING,
       TEXTURE,
+      MATERIAL,
+    ]);
+    expect(() => loadRedlines(path)).toThrow(/redlines\.json invalid/);
+  });
+
+  it('面数阈值倒挂（warn > block）→ throw（启动期校验，不等到请求期 500）', () => {
+    const path = writeTempConfig([
+      { ...FACE, warn: 50000, block: 30000 },
+      NAMING,
+      TEXTURE,
+      MATERIAL,
+    ]);
+    expect(() => loadRedlines(path)).toThrow(/redlines\.json invalid/);
+  });
+
+  it('命名 scope 表外值（引擎不支持的域）→ throw（与 ruleEngine.checkNaming 消费集同源）', () => {
+    const path = writeTempConfig([
+      FACE,
+      { ...NAMING, scope: ['文件名', '边'] },
+      TEXTURE,
+      MATERIAL,
+    ]);
+    expect(() => loadRedlines(path)).toThrow(/redlines\.json invalid/);
+  });
+
+  it('贴图尺寸缺 unreadableTextureVerdict → throw（裁决词只落表，禁引擎静默兜底）', () => {
+    const { unreadableTextureVerdict: _omitted, ...textureWithout } = TEXTURE;
+    const path = writeTempConfig([FACE, NAMING, textureWithout, MATERIAL]);
+    expect(() => loadRedlines(path)).toThrow(/redlines\.json invalid/);
+  });
+
+  it('贴图尺寸 unreadableTextureVerdict 非法值（不在 pass|warn|block）→ throw', () => {
+    const path = writeTempConfig([
+      FACE,
+      NAMING,
+      { ...TEXTURE, unreadableTextureVerdict: 'skip' },
       MATERIAL,
     ]);
     expect(() => loadRedlines(path)).toThrow(/redlines\.json invalid/);

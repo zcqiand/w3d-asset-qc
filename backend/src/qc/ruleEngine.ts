@@ -114,6 +114,8 @@ function checkNaming(glb: GlbDoc, fileName: string, cfg: NamingRedline): RuleIte
     }
   };
 
+  // scope 域清单与 loadRedlines 校验同源（NAMING_SCOPES 封闭清单，表外值启动已拦，
+  // 此处 throw 仅为运行时防御）；cfg.scope: NamingScope[] 类型面已收窄
   for (const scope of cfg.scope) {
     if (scope === '文件名') {
       judge(fileName, scope);
@@ -126,7 +128,7 @@ function checkNaming(glb: GlbDoc, fileName: string, cfg: NamingRedline): RuleIte
       const materials = glb.json.materials as GlbMaterialLike[] | undefined;
       for (const material of materials ?? []) judge(material.name, scope);
     } else {
-      throw new Error(`naming scope not supported by engine: ${scope}`);
+      throw new Error(`naming scope not supported by engine: ${String(scope)}`);
     }
   }
 
@@ -146,7 +148,11 @@ function checkNaming(glb: GlbDoc, fileName: string, cfg: NamingRedline): RuleIte
   };
 }
 
-/** 贴图尺寸：单边超 maxEdgeBlock → block 档；非 2 的幂 → nonPowerOfTwoVerdict 档；多贴图取最劣 */
+/**
+ * 贴图尺寸：单边超 maxEdgeBlock → block 档；非 2 的幂 → nonPowerOfTwoVerdict 档；
+ * 不可读（外部 uri/坏字节/bin 缺失）→ unreadableTextureVerdict 档（终审波 2026-12-08
+ * 人裁 warn 化，不静默放行）；多贴图取最劣。
+ */
 function checkTextureSize(glb: GlbDoc, cfg: TextureSizeRedline): RuleItem {
   const textures = glb.json.textures as GlbTextureLike[] | undefined;
   const images = glb.json.images as GlbImageLike[] | undefined;
@@ -177,10 +183,19 @@ function checkTextureSize(glb: GlbDoc, cfg: TextureSizeRedline): RuleItem {
     }
   }
 
+  // 不可读贴图折叠进最劣裁决（裁决词只落 redlines 表，引擎零内嵌）；
+  // detail 保留计数，文案与新 warn 行为一致
+  if (unreadable > 0) {
+    worstNow = worstOf(worstNow, cfg.unreadableTextureVerdict);
+  }
+
   const detail =
     problems.length === 0 && unreadable === 0
       ? '全部 ≤ 上限且 2 的幂'
-      : problems.join('；') + (unreadable > 0 ? `${problems.length > 0 ? '；' : ''}${unreadable} 张尺寸不可读未判定` : '');
+      : problems.join('；') +
+        (unreadable > 0
+          ? `${problems.length > 0 ? '；' : ''}${unreadable} 张尺寸不可读（外部 uri/坏字节），按 ${cfg.unreadableTextureVerdict} 档判定`
+          : '');
 
   return { item: '贴图尺寸', verdict: worstNow, reading: `${total} 张贴图`, detail };
 }

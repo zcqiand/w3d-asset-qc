@@ -169,6 +169,20 @@ export function registerQc(app: FastifyInstance, deps: QcRouteDeps): void {
         .status(400)
         .send({ error: { code: 'BAD_REQUEST', message: `请求体超过 ${MAX_BODY_BYTES} 字节上限` } });
     }
+    // 终审波边界形状归一（已知内容/编码错误族归一家族形状，状态码保真，其余照旧不吞）：
+    // - 415：无解析器的内容型打 /api/qc（FST_ERR_CTP_INVALID_MEDIA_TYPE），
+    //   默认形状 {"statusCode":415,...} 泄漏框架面 → 归一 UNSUPPORTED_MEDIA_TYPE；
+    // - 406：默认可解析内容型（text/plain 等）打 /api/qc 时 multipart 插件抛
+    //   FST_INVALID_MULTIPART_CONTENT_TYPE（406，默认形状同样泄漏）→ 同码归一；
+    // - FST_ERR_CTP_*：坏 JSON body（400）默认形状同样泄漏 → 归一 BAD_REQUEST。
+    if (error.statusCode === 415 || error.statusCode === 406) {
+      return reply
+        .status(error.statusCode)
+        .send({ error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: error.message } });
+    }
+    if (error.statusCode === 400 && typeof error.code === 'string' && error.code.startsWith('FST_ERR_CTP')) {
+      return reply.status(400).send({ error: { code: 'BAD_REQUEST', message: error.message } });
+    }
     return reply.send(error);
   });
 
