@@ -6,8 +6,11 @@
 
 ## [Unreleased]
 
+## [v0.1.0-20261208] - 2026-12-08
+
 本批 = SDD 14 任务实现批次（2026-12-08，书四 ch27 案例仓全量实现收口）；
-版本 heading 待 T14 首航时人裁落。
+首航 tag `v0.1.0-20261208`（commit ff500f6，2026-12-08 上线 wqc.xiangru.uk，
+无 LLM_API_KEY 降级态首航，key 后补灌+重跑 deploy 即生效）。
 
 ### Added
 
