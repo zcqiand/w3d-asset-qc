@@ -31,11 +31,20 @@ export interface GlbDoc {
   bin: Buffer | null;
 }
 
+export interface GlbBufferView {
+  buffer?: number;
+  byteOffset?: number;
+  byteLength?: number;
+  byteStride?: number;
+  [key: string]: unknown;
+}
+
 /** glTF JSON 结构面（Task 5 规则引擎 / Task 6 暗病检测消费） */
 export interface GlbJson {
   asset?: { version?: string };
   meshes?: GlbMesh[];
   accessors?: GlbAccessor[];
+  bufferViews?: GlbBufferView[];
   [key: string]: unknown;
 }
 
@@ -54,7 +63,16 @@ export interface GlbPrimitive {
 }
 
 export interface GlbAccessor {
+  /** 元素个数（indices=索引数，POSITION=顶点数） */
   count?: number;
+  /** 所引 bufferView 下标（Task 6 暗病检测消费） */
+  bufferView?: number;
+  /** 相对 bufferView 起始的字节偏移（Task 6 暗病检测消费） */
+  byteOffset?: number;
+  /** 分量类型（5121/5123/5125/5126，Task 6 暗病检测消费） */
+  componentType?: number;
+  /** 分量形状（SCALAR/VEC2/VEC3/VEC4，Task 6 暗病检测消费） */
+  type?: string;
   [key: string]: unknown;
 }
 
