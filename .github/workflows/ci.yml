@@ -1,0 +1,138 @@
+name: CI
+
+# w3d-asset-qc（书配套仓：W3D AI 资产质检流水线——Three.js 预览 + Fastify 质检 API）
+#
+# test job：Node 24 双面（backend vitest + tsc --noEmit；frontend vitest + tsc + vite build）。
+# 本仓无 Python——harness-textrpg 的 pytest 段在此不适用。
+# deploy job 是 agent 家族部署链（docs/families/agent.md，2026-12-07 w3d 段裁定 5316/5416）：
+# tag push → 双镜像
+# zcqiand/w3d-asset-qc-api + zcqiand/w3d-asset-qc-web（latest + tag 双份）
+# → VPS deploy/w3d-asset-qc.sh：env-file 自举/补键（五键：APP_PORT=5416 +
+# LLM 四键；LLM_API_KEY 空/缺不 fail——后端 detector 降级语义，无 env 兜底假值）
+# + 渲染 vhost（wqc.xiangru.uk，cert 归一化 sed 规则排在 <domain> 之前——家族纪律）
+# + 起双容器 + /api/health 与 web / 各探 120s。
+# 无数据卷（红线表 redlines.json / 样本行 samples.json 已烘焙进 api 镜像）。
+# Secrets 6 件：DOCKER_USERNAME / DOCKER_PASSWORD / VPS_HOST / VPS_USER /
+# VPS_SSH_KEY / LLM_API_KEY（可选——不配则 AI 缺陷归类降级，部署照常绿）。
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Tests (backend vitest+tsc / frontend vitest+tsc+vite)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24 (backend)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies (npm ci，npm 走 npmmirror)
+        working-directory: backend
+        run: npm ci --registry=https://registry.npmmirror.com --no-audit --no-fund
+
+      - name: Run backend vitest
+        working-directory: backend
+        run: npm test
+
+      - name: Backend typecheck (tsc --noEmit，类型错误即红)
+        working-directory: backend
+        run: npm run typecheck
+
+      - name: Set up Node 24 (frontend)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies (npm ci，npm 走 npmmirror)
+        working-directory: frontend
+        run: npm ci --registry=https://registry.npmmirror.com --no-audit --no-fund
+
+      - name: Run frontend vitest
+        working-directory: frontend
+        run: npm test
+
+      - name: Build (tsc + vite，类型错误即红)
+        working-directory: frontend
+        run: npm run build
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/')
+    concurrency:
+      group: deploy-${{ github.event.repository.name }}-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/${{ github.event.repository.name }}-api:latest
+            ${{ secrets.DOCKER_USERNAME }}/${{ github.event.repository.name }}-api:${{ github.ref_name }}
+
+      - name: Build and push Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          file: frontend/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_USERNAME }}/${{ github.event.repository.name }}-web:latest
+            ${{ secrets.DOCKER_USERNAME }}/${{ github.event.repository.name }}-web:${{ github.ref_name }}
+
+      - name: Pull images and restart containers on VPS
+        uses: appleboy/ssh-action@v1
+        # appleboy/ssh-action@v1 的 ${{ secrets.* }} 不会自动进 SSH 远端 shell;
+        # step env 注入 Actions env, with.envs 列出要转发的名字（逗号分隔）。
+        # LLM_API_KEY 可选转发（secret 未配置=空 → deploy 脚本照常部署，
+        # AI 缺陷归类降级——本仓降级语义，非 harness-textrpg fail-fast 形状）；
+        # NGINX_DOMAIN / NGINX_CERT_BASENAME 可选 vhost 变量（缺省走脚本内置值）。
+        env:
+          NGINX_DOMAIN: ${{ vars.NGINX_DOMAIN }}
+          NGINX_CERT_BASENAME: ${{ vars.NGINX_CERT_BASENAME }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: NGINX_DOMAIN,NGINX_CERT_BASENAME,LLM_API_KEY
+          script: |
+            # 自举: 首次部署无 /home/deploy/<repo>/ 时自动建 + 拉 deploy 脚本
+            set -e
+            REPO="${{ github.event.repository.name }}"
+            DEPLOY_DIR="/home/deploy/$REPO"
+            mkdir -p "$DEPLOY_DIR"
+            cd "$DEPLOY_DIR"
+            # 总是重拉最新 deploy 脚本（脚本 bug fix 立即生效）；nginx 模板由脚本自拉
+            curl -fsSL "https://raw.githubusercontent.com/zcqiand/${REPO}/refs/heads/main/deploy/${REPO}.sh" -o "$REPO.sh"
+            chmod +x "$REPO.sh"
+            sh "$REPO.sh" "${{ secrets.DOCKER_USERNAME }}" "${{ secrets.DOCKER_PASSWORD }}" "${{ github.ref_name }}"
+            # 家族探活契约：/api/health {"ok":true,"mode":"asset-qc"} + web / 200
+            # （deploy 脚本内已 wget 探 120s，此处再显式断言一次）
+            curl -fsS http://127.0.0.1:5416/api/health | grep -q '"ok":true'
+            curl -fsS http://127.0.0.1:5316/ >/dev/null
