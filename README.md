@@ -1,5 +1,7 @@
 # w3d-asset-qc AI 资产质检流水线
 
+简体中文 | [繁體中文](README.zh-TW.md) | [English](README.en.md) | [日本語](README.ja.md)
+
 xr-know-023 书配套案例仓（书四 ch27）：AI 资产质检工作台——资产上传 → 双引擎质检 → 质检报告。
 前端 vanilla TS + Vite + Three.js（书 ch1 模板底座，GLTFLoader 预览），后端 Node 22 + Fastify
 （规则引擎 + LLM 缺陷归类检测器，轻 API）。
