@@ -1,144 +1,144 @@
-# w3d-asset-qc AI 资产质检流水线
+# w3d-asset-qc AI Asset QC Pipeline
 
-简体中文 | [繁體中文](README.zh-TW.md) | [English](README.en.md) | [日本語](README.ja.md)
+English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
-xr-know-023 书配套案例仓（书四 ch27）：AI 资产质检工作台——资产上传 → 双引擎质检 → 质检报告。
-前端 vanilla TS + Vite + Three.js（书 ch1 模板底座，GLTFLoader 预览），后端 Node 22 + Fastify
-（规则引擎 + LLM 缺陷归类检测器，轻 API）。
+Companion case repo for the xr-know-023 book (Book 4, ch27): an AI asset QC workbench — asset upload → dual-engine QC → QC report.
+Frontend: vanilla TS + Vite + Three.js (built on the book's ch1 template base, GLTFLoader preview). Backend: Node 22 + Fastify
+(rule engine + LLM defect-classification detector, lightweight API).
 
-## 值表
+## Port Values
 
-- 前端：dev vite 5809 / prod web 5316，`https://wqc.xiangru.uk`
-- 后端：dev api 8809 / prod api 5416（`APP_PORT` 环境变量，fail-fast 必填）
-- dev 代理：vite `server.proxy` 把 `/api` 转发到 `http://127.0.0.1:8809`，前端只写同源相对路径
+- Frontend: dev vite 5809 / prod web 5316, `https://wqc.xiangru.uk`
+- Backend: dev api 8809 / prod api 5416 (`APP_PORT` env var, required, fail-fast)
+- dev proxy: the vite `server.proxy` forwards `/api` to `http://127.0.0.1:8809`; the frontend only writes same-origin relative paths
 
-## 目录
+## Directory Layout
 
 ```text
-frontend/   vanilla TS + three 场景（ch1 模板底座）+ GLTFLoader 预览 + 质检面板
-backend/    Fastify API（GLB 解析/几何读数 + 规则引擎 + LLM 缺陷归类 + 三档样本生成器，
-            数据驱动 backend/data/redlines.json 红线表 + samples.json 样本清单）
+frontend/   vanilla TS + three scene (ch1 template base) + GLTFLoader preview + QC panel
+backend/    Fastify API (GLB parsing/geometry readings + rule engine + LLM defect classification + three-tier sample generator,
+            data-driven by the backend/data/redlines.json redline table + samples.json sample manifest)
 ```
 
-## 双引擎（ch11 表 11-1 权威口径）
+## Dual Engines (authoritative per ch11 Table 11-1)
 
-- **规则引擎（阻断权）**：四项红线——面数 / 命名 / 贴图尺寸 / 材质完整性。
-  阈值、正则、裁决词、单位全部出自 `backend/data/redlines.json`（唯一数值权威，引擎零内嵌数值），
-  逐项出 RuleItem，`fileVerdict` = 四项最劣（pass < warn < block）。**入库阻断只由本引擎决定。**
-- **AI 引擎（提示级）**：几何读数（面数 / 边界边 / 非流形边 / 贴图数）由 `glb/geometry.ts`
-  确定性计算，LLM 只做缺陷归类与修复建议（OpenAI 兼容 `/chat/completions`，
-  缺陷谱四类封闭：破面 / 非流形 / 面数超标 / 贴图缺失）。
-  无 key / 缺 baseUrl / 缺 model / 网络 / 坏 JSON 一律 fail-soft 降级
-  （`available:false` + `unavailabilityReason`，读数保留）——**AI 结论仅供参考，不阻断入库**。
+- **Rule engine (blocking authority)**: four redlines — triangle count / naming / texture size / material completeness.
+  Thresholds, regexes, verdict words, and units all come from `backend/data/redlines.json` (the single numeric authority; the engine embeds zero numbers),
+  each item yields a RuleItem, and `fileVerdict` = the worst of the four (pass < warn < block). **Only this engine decides upload blocking.**
+- **AI engine (advisory level)**: geometry readings (triangle count / boundary edges / non-manifold edges / texture count) are computed
+  deterministically by `glb/geometry.ts`; the LLM only classifies defects and suggests fixes (OpenAI-compatible `/chat/completions`,
+  closed four-class defect spectrum: broken faces / non-manifold / triangle-count overrun / missing textures).
+  Missing key / missing baseUrl / missing model / network failure / bad JSON all fail-soft degrade
+  (`available:false` + `unavailabilityReason`, readings kept) — **AI conclusions are advisory only and do not block ingestion.**
 
-## 三档样本（`backend/src/samples/generate.ts` 确定性生成，内存不落盘）
+## Three-Tier Samples (generated deterministically by `backend/src/samples/generate.ts`, in memory only, never written to disk)
 
-| 样本 | 档位 | 构成 | 预期判级 |
+| Sample | Tier | Composition | Expected Verdict |
 | --- | --- | --- | --- |
-| `prop-crate-a` | 合格档 | 索引立方体 12 面 / 1024² 贴图，全合规 | pass |
-| `prop-statue-b` | 踩线档 | 132² 网格 34848=132²×2 面（>30000 warn 线）/ 1536² 非幂贴图 | warn×2（面数 + 贴图尺寸） |
-| `prop-ruin-c` | 违规件 | 200² 网格 80000 + 12 三角补片叠边（非流形）共 80012 面 / 4096² 贴图 / 恰 5 处命名违例 / 1 图元无材质 | block |
+| `prop-crate-a` | Compliant | Indexed cube, 12 faces / 1024² texture, fully compliant | pass |
+| `prop-statue-b` | Boundary | 132² grid, 34848=132²×2 faces (>30000 warn line) / 1536² non-power-of-two texture | warn×2 (triangle count + texture size) |
+| `prop-ruin-c` | Violation | 200² grid, 80000 + 12 triangle patches with stacked edges (non-manifold), 80012 faces total / 4096² texture / exactly 5 naming violations / 1 primitive without material | block |
 
-无随机源（顶点扰动固定算式 `(序号 % 7) × 0.01`），同入参两次生成字节级相等（测试双拍在案）。
+No randomness source (vertex jitter uses the fixed formula `(序号 % 7) × 0.01`); two runs with the same input are byte-identical (double-run regression test on record).
 
-## API（错误形状家族统一 `{error:{code,message}}`）
+## API (unified error-shape family `{error:{code,message}}`)
 
-| 端点 | 说明 |
+| Endpoint | Description |
 | --- | --- |
-| `GET /api/health` | `{"ok":true,"mode":"asset-qc"}`（家族探活契约） |
-| `GET /api/redlines` | 红线表全文（含 source/basis 逐字保真） |
-| `GET /api/samples` | 三档样本清单（id/tier/expectedTriangles/expectedTexture） |
-| `POST /api/qc-sample` | body `{sampleId}` → 样本质检报告 QcReport |
-| `POST /api/qc` | multipart `file` 字段（.glb，64MB 上限）→ 上传质检报告 |
+| `GET /api/health` | `{"ok":true,"mode":"asset-qc"}` (family liveness contract) |
+| `GET /api/redlines` | Full redline table (source/basis verbatim fidelity) |
+| `GET /api/samples` | Three-tier sample manifest (id/tier/expectedTriangles/expectedTexture) |
+| `POST /api/qc-sample` | body `{sampleId}` → sample QC report QcReport |
+| `POST /api/qc` | multipart `file` field (.glb, 64MB limit) → upload QC report |
 
-非法 GLB（`NOT_A_GLB` / `GLB_MALFORMED`）与超限（413 一律归一 400）均返回 400 错误形状。
+Malformed GLBs (`NOT_A_GLB` / `GLB_MALFORMED`) and oversize payloads (413 always normalized to 400) both return the 400 error shape.
 
-## 常用命令
+## Common Commands
 
 ```bash
-# 前端（frontend/）
-npm run dev        # vite dev server，端口 5809
+# Frontend (frontend/)
+npm run dev        # vite dev server, port 5809
 npm run build      # tsc && vite build
-npm test           # vitest run（只测纯逻辑，WebGL 场景不写假测试）
-# npx 形状等价（npm 11 起须 -- 分隔）：
+npm test           # vitest run (pure logic only; no fake tests for WebGL scenes)
+# npx shape equivalence (npm 11+ requires the -- separator):
 npx --no -- vitest run
 
-# 后端（backend/）
+# Backend (backend/)
 npm run typecheck  # tsc --noEmit
-npm test           # vitest run（等价 npx --no -- vitest run）
+npm test           # vitest run (equivalent to npx --no -- vitest run)
 
-# dev 双起（后端 api 8809 + 前端 vite 5809，两个终端各一）
-# 后端起服（APP_PORT 必填，fail-fast 禁兜底）——PowerShell：
+# dev dual launch (backend api 8809 + frontend vite 5809, one per terminal)
+# backend server start (APP_PORT required, fail-fast, no fallback) — PowerShell:
 $env:APP_PORT='8809'; npm run dev   # tsx watch src/server.ts
-# bash：
+# bash:
 APP_PORT=8809 npm run dev
-# 前端（frontend/）：
+# frontend (frontend/):
 npm run dev
 ```
 
-## 探活命令
+## Liveness Checks
 
 ```bash
-# dev（api 8809 起后）
+# dev (after api 8809 is up)
 curl http://127.0.0.1:8809/api/health
 # → {"ok":true,"mode":"asset-qc"}
 
-# prod（tag push 上线后）
+# prod (after going live on tag push)
 curl https://wqc.xiangru.uk/api/health
-# → {"ok":true,"mode":"asset-qc"}；web 探活 = https://wqc.xiangru.uk/ 返回 200
+# → {"ok":true,"mode":"asset-qc"}; web liveness = https://wqc.xiangru.uk/ returns 200
 ```
 
-## 部署（prod：tag push → 双容器）
+## Deployment (prod: tag push → dual containers)
 
-- 部署五件套：`backend/Dockerfile`、`frontend/Dockerfile`、`.github/workflows/ci.yml`、
-  `deploy/w3d-asset-qc.sh`、`deploy/nginx-vps.conf.example`
-- tag push（规约 `v<MAJOR>.<MINOR>.<PATCH>-<YYYYMMDD>`，禁 `git push --tags`）→ CI build & push 双镜像
-  `w3d-asset-qc-api` / `w3d-asset-qc-web` → VPS 拉起容器 → 探活各 120s
-- prod 形态：web 静态容器（容器内 :80 → host 5316）+ api 容器（tsx 直跑 TS，`APP_PORT`=5416，
-  host 单层），nginx vhost `wqc.xiangru.uk` 一域双 upstream（`/` → web，`/api/` → api，
-  `/api/` 配 `client_max_body_size 64m`——nginx 默认 1m 会 413）
-- env-file 五键（deploy 脚本自举/补键）：`APP_PORT=5416` + LLM 四键
-  `LLM_MODE` / `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY`——LLM 键 optional，
-  空/缺不 fail（AI 缺陷归类降级），不兜底假值
-- GitHub Secrets 六件：`DOCKER_USERNAME` / `DOCKER_PASSWORD` / `VPS_HOST` / `VPS_USER` /
-  `VPS_SSH_KEY` / `LLM_API_KEY`（家族五件同源 + LLM_API_KEY，可选——不配则降级部署照常绿）
+- Deployment five-piece set: `backend/Dockerfile`, `frontend/Dockerfile`, `.github/workflows/ci.yml`,
+  `deploy/w3d-asset-qc.sh`, `deploy/nginx-vps.conf.example`
+- tag push (convention `v<MAJOR>.<MINOR>.<PATCH>-<YYYYMMDD>`, no `git push --tags`) → CI builds and pushes dual images
+  `w3d-asset-qc-api` / `w3d-asset-qc-web` → the VPS pulls up the containers → liveness checks, 120s each
+- prod shape: web static container (container :80 → host 5316) + api container (TS run directly via tsx, `APP_PORT`=5416,
+  single host layer); nginx vhost `wqc.xiangru.uk` with one domain and dual upstreams (`/` → web, `/api/` → api,
+  `/api/` sets `client_max_body_size 64m` — nginx's default of 1m would 413)
+- env-file five keys (bootstrapped/filled by the deploy script): `APP_PORT=5416` + four LLM keys
+  `LLM_MODE` / `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` — LLM keys are optional;
+  empty/missing does not fail (AI defect classification degrades), no fallback fake values
+- GitHub Secrets six items: `DOCKER_USERNAME` / `DOCKER_PASSWORD` / `VPS_HOST` / `VPS_USER` /
+  `VPS_SSH_KEY` / `LLM_API_KEY` (family five shared as-is + LLM_API_KEY, optional — without it the degrading deploy still goes green)
 
-### Secrets 灌法（`gh secret set` 纪律）
+### How to Set Secrets (`gh secret set` discipline)
 
 ```bash
-# 单行值：直接传参
-gh secret set LLM_API_KEY --repo zcqiand/w3d-asset-qc "<实际key>"
+# Single-line value: pass as an argument
+gh secret set LLM_API_KEY --repo zcqiand/w3d-asset-qc "<actual key>"
 
-# multiline 值：stdin 文件形式（省略 --body），用后即删
+# Multiline value: file via stdin (omit --body), delete right after use
 gh secret set LLM_API_KEY --repo zcqiand/w3d-asset-qc < llm-key.txt && rm llm-key.txt
 ```
 
-**禁 `gh secret set KEY --body=-`**——`-` 是字面值非 stdin，secret 会被灌成单字符 `-`
-（2026-12-03 print 首航实锤）；multiline 一律走上面的 stdin 文件形式。
+**Never use `gh secret set KEY --body=-`** — `-` is a literal value, not stdin, and the secret gets set to the single character `-`
+(confirmed in the 2026-12-03 print maiden run); multiline always uses the stdin file form above.
 
-## 上线验收清单（联调，dev api 8809 + vite 5809 同起）
+## Launch Acceptance Checklist (joint debugging: dev api 8809 + vite 5809 running together)
 
-1. 三档样本逐档判级：样本区点 `prop-crate-a` / `prop-statue-b` / `prop-ruin-c`，
-   报告区 fileVerdict 依次 pass / warn（面数 + 贴图尺寸两警告）/ block（四项红线全触发）。
-2. 上传真实 GLB：拖放或文件选择上传一枚真 .glb，预览视图装载渲染（OrbitControls 可转），
-   报告按红线表真实读数出判级；上传非 GLB 文件报 400 错误形状，页面不挂。
-3. 报告下载：「下载 JSON」「下载 Markdown」两钮出可读报告文件（判级 / 规则逐项 / AI 段齐全）。
-4. 无 key 降级态：后端不配 `LLM_API_KEY` 起服，AI 段显 `available:false` +
-   「未配置 LLM_API_KEY」，几何读数保留，规则判级不受影响。
-5. 红线表：页面红线区渲染 `backend/data/redlines.json` 四项全文（阈值 / 裁决词 / 依据），
-   与数据文件逐字一致。
-6. 预览交互：样本切换与拖放上传都替换预览场景，旧场景资源正确释放；
-   连点只发最后一次请求（世代序号守卫，晚到旧响应静默丢弃）。
+1. Tier-by-tier verdicts for the three-tier samples: click `prop-crate-a` / `prop-statue-b` / `prop-ruin-c` in the sample area;
+   the report area's fileVerdict comes out pass / warn (two warnings, triangle count + texture size) / block (all four redlines triggered) in order.
+2. Upload a real GLB: drag-and-drop or file-picker upload of a real .glb; the preview view loads and renders (orbitable with OrbitControls),
+   the report is graded by real readings against the redline table; uploading a non-GLB file returns the 400 error shape and the page does not crash.
+3. Report download: the "Download JSON" and "Download Markdown" buttons produce readable report files (verdict / per-rule items / AI section all present).
+4. No-key degraded state: start the backend without `LLM_API_KEY`; the AI section shows `available:false` +
+   "LLM_API_KEY not configured", geometry readings are kept, and rule grading is unaffected.
+5. Redline table: the page's redline area renders all four items of `backend/data/redlines.json` in full (thresholds / verdict words / basis),
+   verbatim identical to the data file.
+6. Preview interaction: sample switching and drag-and-drop upload both replace the preview scene and old scene resources are properly released;
+   rapid clicking sends only the last request (generation-number guard; late stale responses are silently dropped).
 
-## 书稿回写口径
+## Manuscript Write-Back Policy
 
-书稿 ch27 称样本资产「由随书脚本无头生成，过程确定性」——本仓 `backend/src/samples/generate.ts`
-即该脚本的案例仓先行版：零三方依赖手写 GLB writer，三档样本全固定算式生成、内存不落盘，
-同入参双拍字节级相等（回归测试在案）。书稿付印前如脚本形态调整，以本仓实现为准回写。
+The manuscript's ch27 says the sample assets are "generated headlessly by the companion script, with a deterministic process" — this repo's `backend/src/samples/generate.ts`
+is the case-repo forerunner of that script: a hand-written GLB writer with zero third-party dependencies; all three tiers are generated by fixed formulas, in memory only, never written to disk,
+and double runs with the same input are byte-identical (regression test on record). If the script's shape changes before the manuscript goes to print, write back based on this repo's implementation.
 
-## 纪律
+## Discipline
 
-确定性硬契约（样本生成禁 `Math.random()`/`Date.now()`，双拍字节级相等）、
-规则引擎数值权威唯一归 `redlines.json`（引擎零内嵌数值）、AI 面 fail-soft 降级不阻断、
-版本锁定（`version-lock.json` 为仓内真源，精确三段无 `^`/`~`）、npm 一律 npmmirror、
-`APP_PORT` fail-fast 禁兜底、TDD、零伪代码——全量铁律见 `CLAUDE.md`。
+Hard determinism contract (no `Math.random()`/`Date.now()` in sample generation; double runs byte-identical),
+the rule engine's single numeric authority belongs to `redlines.json` (the engine embeds zero numbers), the AI side fails soft without blocking,
+version locking (`version-lock.json` is the in-repo source of truth, exact three segments, no `^`/`~`), npm always via npmmirror,
+`APP_PORT` fail-fast with no fallback, TDD, zero pseudocode — the full iron rules are in `CLAUDE.md`.
